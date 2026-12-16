@@ -1,4 +1,5 @@
 #include <Geode/modify/CCHttpClient.hpp>
+#include <string_view>
 #include "../ServerAPI.hpp"
 
 using namespace geode::prelude;
@@ -14,18 +15,17 @@ class $modify(CCHttpClient) {
         if (newUrl == "NONE_REGISTERED") {
             return CCHttpClient::send(req);
         }
-        if (url.starts_with("https://www.newgrounds.com/audio/download/")
+        constexpr std::string_view newgroundsPrefix = "https://www.newgrounds.com/audio/download/";
+        if (url.starts_with(newgroundsPrefix)
             && !Mod::get()->getSettingValue<bool>("audio-fix")
         ) {
-            req->setUrl(url.replace(0, 41, fmt::format("{}/music/", newUrl)).c_str());
+            req->setUrl(url.replace(0, newgroundsPrefix.size(), newUrl + "music/").c_str());
             return CCHttpClient::send(req);
         }
         if (url.starts_with(baseUrl)) {
             req->setUrl(url.replace(0, baseUrl.length(), newUrl).c_str());
         } else if (url.starts_with(secondaryUrl)) {
-            // robtop please
-            // just replace this one with https
-            req->setUrl(url.replace(0, 34, newUrl).c_str());
+            req->setUrl(url.replace(0, secondaryUrl.length(), newUrl).c_str());
         }
         CCHttpClient::send(req);
     }

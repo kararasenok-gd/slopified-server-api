@@ -1,20 +1,16 @@
 #define GEODE_DEFINE_EVENT_EXPORTS
-#include <ranges>
+#include <algorithm>
 #include <Geode/Geode.hpp>
+#include <Geode/utils/web.hpp>
 #include "ServerAPI.hpp"
-#include "../include/ServerAPIEvents.hpp"
-#include "Geode/cocos/support/zip_support/ZipUtils.h"
-#include "PlatformOffsets.hpp"
 #include "VoidCast.hpp"
 
 using namespace ServerAPIEvents;
 using namespace geode::prelude;
 
-constexpr int REQUIRED_GD_VERSION = 22081; // we should put this somewhere else probably
-
 const StringMap<ServerAPITrust::TrustLevel> ServerAPI::m_trustedModsLUT = {
     {"lblazen.gdps_hub", ServerAPITrust::TrustLevel::HighlyTrusted},
-    {"km7dev.gdps-switcher", ServerAPITrust::TrustLevel::HighlyTrusted} // Putting my own mod here because I have an ego and fuck you.
+    {"wunexomeow.gdps-switcher", ServerAPITrust::TrustLevel::HighlyTrusted}
 };
 
 ServerAPI* ServerAPI::instance = nullptr;
@@ -103,53 +99,38 @@ std::map<int, std::pair<std::string, int>> ServerAPI::getAllServers() {
 }
 
 std::string ServerAPI::getBaseUrl() {
-    return m_baseUrl;
+    return "https://www.boomlings.com/database/";
 }
 
 std::string ServerAPI::getSecondaryUrl() {
-    return m_secondaryUrl;
+    return "http://www.boomlings.com/database/";
 }
 
 void ServerAPI::init() {
-    m_amazon = evaluateAmazon();
-    static_assert(GEODE_COMP_GD_VERSION == REQUIRED_GD_VERSION, "Unsupported GD version");
-    static_assert(IS_SUPPORTED_PLATFORM, "Unsupported platform");
-
-    this->m_baseUrl = (char*)(geode::base::get() + (m_amazon ? BASE_URL_OFFSET_AMAZON : BASE_URL_OFFSET));
-    this->m_secondaryUrl = ZipUtils::base64URLDecode((char *)(geode::base::get() + (m_amazon ? SECONDARY_URL_OFFSET_AMAZON : SECONDARY_URL_OFFSET)));
     m_cache = ServerCache::none();
 
-    // Trims endpoint off of URL.
-    if (this->m_baseUrl.size() > 36)
-        this->m_baseUrl = this->m_baseUrl.substr(0, 35);
-    
-    if (this->m_secondaryUrl.size() > 35)
-        this->m_secondaryUrl = this->m_secondaryUrl.substr(0, 34);
-
     // Overrides web requests to base servers from other mods (Requires them to have a cookie __SERVERAPI_OVERRIDE_URL=1)
-    m_webRequestInterceptor = web::WebRequestInterceptEvent().listen([](web::WebRequest& req) noexcept -> ListenerResult {
-        bool shouldOverride = false;
-        auto headers = req.getHeaders();
-        // Out of range exception if we don't do this
-        if (!headers.contains("Cookie")) {
+    m_webRequestInterceptor = web::WebRequestInterceptEvent().listen([this](std::string_view, web::WebRequest& req) -> ListenerResult {
+        const auto& headers = req.getHeaders();
+        const auto cookies = headers.find("Cookie");
+        if (cookies == headers.end() ||
+            std::ranges::find(cookies->second, "__SERVERAPI_OVERRIDE_URL=1") == cookies->second.end()) {
             return ListenerResult::Propagate;
         }
 
-        for (const auto& cookie : headers.at("Cookie")) {
-            if (cookie != "__SERVERAPI_OVERRIDE_URL=1") continue;
-            shouldOverride = true;
-        }
-        if (!shouldOverride) return ListenerResult::Propagate;
-
-        std::string url = req.getUrl();
-        if (url.starts_with(ServerAPI::get()->getBaseUrl())) {
-            url.replace(0, ServerAPI::get()->getBaseUrl().size(), ServerAPI::get()->getCurrentURL());
-        } else if (url.starts_with(ServerAPI::get()->getSecondaryUrl())) {
-            url.replace(0, ServerAPI::get()->getSecondaryUrl().size(), ServerAPI::get()->getCurrentURL());
-        } else {
+        const auto newUrl = getCurrentURL();
+        if (newUrl == "NONE_REGISTERED") {
             return ListenerResult::Propagate;
         }
-        req.url(std::move(url));
+
+        std::string url(req.getUrl());
+        for (const auto& prefix : {getBaseUrl(), getSecondaryUrl()}) {
+            if (url.starts_with(prefix)) {
+                url.replace(0, prefix.size(), newUrl);
+                req.url(std::move(url));
+                break;
+            }
+        }
 
         return ListenerResult::Propagate;
     });
@@ -201,10 +182,6 @@ decltype(auto) ServerAPI::doAndNotifyIfServerUpdate(CFunc&& func, Mod* updater, 
 
     // Cast back to void if original result type is void
     return static_cast<TCastBack>(ret);
-}
-
-bool ServerAPI::isAmazon() {
-    return m_amazon;
 }
 
 Server ServerAPIEvents::getCurrentServer() {

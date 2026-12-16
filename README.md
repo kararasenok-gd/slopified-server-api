@@ -7,7 +7,10 @@ API to communicate with servers, allowing public and private server support. Als
 - [Dank](https://github.com/dankmeme01) and [Cvolton](https://github.com/cvolton): Help fixing support for GD from the Amazon App Store
 
 ## Usage (Developer)
-### [Put this in your mod if you want an optional dependency.](https://github.com/Kingminer7/server-api/edit/main/include/ServerAPIEvents.hpp), or use suggested dependency if what I've been told is correct
+This version targets Geode 6.0.0 or later in the 6.x series and Geometry Dash 2.2091. Use `<wunexomeow.server_api/ServerAPIEvents.hpp>` when declaring Server API as a dependency. If you bundle the header for optional use, replace your copy with the [Geode 6 header](include/ServerAPIEvents.hpp) and rebuild your mod.
+
+Server API matches the built-in HTTP and HTTPS `www.boomlings.com/database/` prefixes. Game binaries patched to use a different default host are not automatically detected.
+
 Servers are returned as a struct with 3 values: url, prio, and id.<br/>
 
 - `server.url` is the actual server url
@@ -20,10 +23,10 @@ Example of getting something from the servers, uses Geode's web api
 ```c++
 #include <Geode/binding/GJAccountManager.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
-#include <Geode/loader/Event.hpp>
 
-#include <km7dev.server_api/include/ServerAPIEvents.hpp>
+#include <wunexomeow.server_api/ServerAPIEvents.hpp>
 // or, if you dont want to require dep and have the header in your source
 #include "ServerAPIEvents.hpp"
 
@@ -31,7 +34,7 @@ using namespace geode::prelude;
 
 class $modify(MenuLayer) {
     struct Fields {
-        EventListener<web::WebTask> m_listener;
+        async::TaskHolder<web::WebResponse> m_request;
     };
 
     bool init() {
@@ -39,27 +42,25 @@ class $modify(MenuLayer) {
             return false;
         }
 
-        m_fields->m_listener.bind([] (web::WebTask::Event* e) {
-            if (web::WebResponse* res = e->getValue()) {
-                log::info("{}", res->string().unwrapOr("Request failed."));
-            }
-        });
-
-        // structure: server + "endpoint"
-        auto url = ServerAPIEvents::getCurrentServer().url + "getGJUserInfo20.php";
+        auto baseUrl = ServerAPIEvents::getCurrentServer().url;
+        if (baseUrl.empty() || baseUrl == "NONE_REGISTERED") {
+            return true;
+        }
         auto req = web::WebRequest();
         req.bodyString(fmt::format("secret=Wmfd2893gb7&targetAccountID={}", GJAccountManager::get()->m_accountID));
-        req.userAgent(""),
-        m_fields->m_listener.setFilter(req.post(url));
+        req.userAgent("");
+        m_fields->m_request.spawn(req.post(baseUrl + "getGJUserInfo20.php"), [](web::WebResponse response) {
+            log::info("{}", response.string().unwrapOr("Request failed."));
+        });
         return true;
     }
 };
 ```
 ### Registering a server
-To register a server, it's simple. Just call `ServerAPIEvents::registerServer(url, priority)`. It returns an int, which is the id/handle of the registered server. Store this if you plan to edit or remove your URL.</br>
+Call `ServerAPIEvents::registerServer(url, priority)` to register a server. It returns a `Server` struct. Store its `id` if you plan to edit or remove the registration.
 Here's an example.
 ```c++
-#include <km7dev.server_api/include/ServerAPIEvents.hpp>
+#include <wunexomeow.server_api/ServerAPIEvents.hpp>
 // or, if you dont want to require dep and have the header in your source
 #include "ServerAPIEvents.hpp"
 
@@ -82,7 +83,7 @@ To edit a server, use `ServerAPIEvents::updateServer` with parameters based on w
 - `ServerAPIEvents::updateServer(id, url, priority)` - This updates the URL and priority.
 - `ServerAPIEvents::updateServer(server)` - This updates the URL and priority, although using a Server struct.
 ```c++
-#include <km7dev.server_api/include/ServerAPIEvents.hpp>
+#include <wunexomeow.server_api/ServerAPIEvents.hpp>
 // or, if you dont want to require dep and have the header in your source
 #include "ServerAPIEvents.hpp"
 
@@ -100,9 +101,9 @@ class ExampleClass {
             ServerAPIEvents::updateServer(this->server.id, "https://my-other-epic-gd-servers.bing.com", 10);
             // Updating the URL and priority with a server struct
             ServerAPIEvents::updateServer({
-                id: this->server.id,
-                url: "https://my-other-epic-gd-servers.bing.com",
-                priority: 6,
+                .id = this->server.id,
+                .url = "https://my-other-epic-gd-servers.bing.com",
+                .priority = 6,
             });
         }
 };
@@ -121,9 +122,9 @@ void myFunc()
 }
 ```
 ### Removing a server
-If you're done with the server and want to remove it, use `ServerAPI::get()->removeServer(id)`.
+If you're done with the server and want to remove it, use `ServerAPIEvents::removeServer(id)`.
 ```c++
-#include <km7dev.server_api/include/ServerAPI.hpp>
+#include <wunexomeow.server_api/ServerAPIEvents.hpp>
 // or, if you dont want to require dep and have the header in your source
 #include "ServerAPIEvents.hpp"
 
@@ -138,10 +139,10 @@ class ExampleClass {
 };
 ```
 ### Getting all servers
-If you want to have info about the various servers, use `ServerAPI::get()->getAllServers();`<br/>
+To list the registered servers, use `ServerAPIEvents::getRegisteredServers()`.<br/>
 This returns a `std::map<int, std::pair<std::string, int>>` which contains server registry data as (ID/Handle, (URL, Priority))
 ```c++
-#include <km7dev.server_api/include/ServerAPI.hpp>
+#include <wunexomeow.server_api/ServerAPIEvents.hpp>
 // or, if you dont want to require dep and have the header in your source
 #include "ServerAPIEvents.hpp"
 
@@ -170,8 +171,8 @@ public:
 };
 
 $on_mod(Loaded) {
-    ServerUpdatingEvent().listen([](ServerUpdatingEventData* e) {
-        bool trusted = (e->getUpdater()->getID() == "devitrust.mod-i-trust");
+    ServerUpdatingEvent().listen([](const Mod* updater, const std::string&) {
+        bool trusted = updater && updater->getID() == "devitrust.mod-i-trust";
         MyModsManager::get()->shouldSaveGameData(trusted);
         return ListenerResult::Propagate;
     }).leak();

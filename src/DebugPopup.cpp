@@ -1,6 +1,9 @@
 #include "ServerAPI.hpp"
 #include <Geode/loader/Mod.hpp>
 #include <Geode/loader/SettingV3.hpp>
+#include <Geode/ui/MDPopup.hpp>
+#include <Geode/binding/ButtonSprite.hpp>
+#include <Geode/binding/CCMenuItemSpriteExtra.hpp>
 
 using namespace geode::prelude;
 
@@ -68,7 +71,7 @@ protected:
     for (const auto &[uid, urlPrio] : ServerAPI::get()->getAllServers()) {
       str += fmt::format("{}: {}\n\n", urlPrio.first, urlPrio.second);
     }
-    str += fmt::format("{}\n\nBase URL: {}\n\nSecondary URL: {}", ServerAPI::get()->isAmazon() ? "Amazon" : "", ServerAPI::get()->getBaseUrl(), ServerAPI::get()->getSecondaryUrl());
+    str += fmt::format("Base URL: {}\n\nSecondary URL: {}", ServerAPI::get()->getBaseUrl(), ServerAPI::get()->getSecondaryUrl());
     geode::MDPopup::create("Server API Debug", str, "Close")->show();
   }
 

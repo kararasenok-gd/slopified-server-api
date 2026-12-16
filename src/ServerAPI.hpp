@@ -33,9 +33,6 @@ private:
     ServerCache m_cache;
     // <id, <url, prio>>
     int m_nextId = 0;
-    std::string m_baseUrl;
-    std::string m_secondaryUrl;
-    bool m_amazon = false;
     static const geode::utils::StringMap<ServerAPITrust::TrustLevel> m_trustedModsLUT;
     geode::ListenerHandle m_webRequestInterceptor;
 protected: 
@@ -64,5 +61,4 @@ public:
     requires std::invocable<CFunc, ServerAPI*, TArgs...>
     decltype(auto) doAndNotifyIfServerUpdate(CFunc&& func, geode::Mod* updater, TArgs&&... args);
 
-    bool isAmazon();
 };
